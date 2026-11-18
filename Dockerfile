@@ -16,7 +16,7 @@ COPY web/ ./
 RUN npm run build
 
 # 后端构建阶段
-FROM golang:1.23-alpine AS backend-builder
+FROM golang:1.24-alpine AS backend-builder
 
 WORKDIR /app
 

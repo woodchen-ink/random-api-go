@@ -1,8 +1,6 @@
 module random-api-go
 
-go 1.23.0
-
-toolchain go1.23.1
+go 1.24
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.36.4
@@ -10,7 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.17.69
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.80.2
 	github.com/glebarez/sqlite v1.11.0
-	github.com/woodchen-ink/go-web-utils v1.3.0
+	github.com/woodchen-ink/go-web-utils v1.7.0
 	golang.org/x/time v0.12.0
 	gorm.io/gorm v1.30.0
 )
