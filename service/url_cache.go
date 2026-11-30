@@ -32,6 +32,8 @@ type URLCache struct {
 	warming map[uint]bool
 
 	diskMu sync.Mutex
+
+	progress *syncTracker
 }
 
 type cacheEntry struct {
@@ -64,6 +66,7 @@ func NewURLCache(diskPath string) *URLCache {
 		entries:  make(map[uint]cacheEntry),
 		gates:    make(map[uint]*sync.Mutex),
 		warming:  make(map[uint]bool),
+		progress: newSyncTracker(),
 	}
 }
 
@@ -88,6 +91,22 @@ func (c *URLCache) Invalidate(id uint) {
 	c.mu.Lock()
 	delete(c.entries, id)
 	c.mu.Unlock()
+}
+
+// Forget 数据源删除后清掉其缓存与同步进度
+func (c *URLCache) Forget(id uint) {
+	c.Invalidate(id)
+	c.progress.forget(id)
+}
+
+// Progress 各数据源最近一次拉取的进度 (含正在进行的)
+func (c *URLCache) Progress() []SyncProgress {
+	return c.progress.snapshot()
+}
+
+// Syncing 数据源是否正在拉取
+func (c *URLCache) Syncing(id uint) bool {
+	return c.progress.running(id)
 }
 
 // Stats 缓存条目数与 URL 总数
@@ -147,7 +166,9 @@ func (c *URLCache) Load(s SourceRef, force bool) ([]string, error) {
 	}
 
 	started := time.Now()
-	urls, err := fetchList(s.Type, s.Config)
+	rep := c.progress.start(s.ID)
+	urls, err := fetchList(s.Type, s.Config, rep)
+	rep.finish(len(urls), err)
 	if err != nil {
 		return nil, err
 	}

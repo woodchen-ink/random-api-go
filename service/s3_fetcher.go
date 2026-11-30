@@ -30,7 +30,7 @@ func NewS3Fetcher() *S3Fetcher {
 }
 
 // FetchURLs 从S3存储桶获取文件URL列表
-func (sf *S3Fetcher) FetchURLs(s3Config *model.S3Config) ([]string, error) {
+func (sf *S3Fetcher) FetchURLs(s3Config *model.S3Config, rep *syncReporter) ([]string, error) {
 	if s3Config == nil {
 		return nil, fmt.Errorf("S3配置不能为空")
 	}
@@ -56,7 +56,7 @@ func (sf *S3Fetcher) FetchURLs(s3Config *model.S3Config) ([]string, error) {
 	}
 
 	// 获取对象列表
-	objects, err := sf.listObjects(client, s3Config)
+	objects, err := sf.listObjects(client, s3Config, rep)
 	if err != nil {
 		return nil, fmt.Errorf("获取对象列表失败: %w", err)
 	}
@@ -104,8 +104,8 @@ func (sf *S3Fetcher) createS3Client(s3Config *model.S3Config) (*s3.Client, error
 	return client, nil
 }
 
-// listObjects 列出存储桶中的对象
-func (sf *S3Fetcher) listObjects(client *s3.Client, s3Config *model.S3Config) ([]types.Object, error) {
+// listObjects 列出存储桶中的对象; 每列完一页上报一次进度 (S3 不给总页数, 只报已列页数与对象数)
+func (sf *S3Fetcher) listObjects(client *s3.Client, s3Config *model.S3Config, rep *syncReporter) ([]types.Object, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), sf.timeout)
 	defer cancel()
 
@@ -130,7 +130,8 @@ func (sf *S3Fetcher) listObjects(client *s3.Client, s3Config *model.S3Config) ([
 		listVersion = "v2" // 默认使用v2
 	}
 
-	for {
+	for page := 1; ; page++ {
+		before := len(allObjects)
 		if listVersion == "v1" {
 			// 使用ListObjects (v1)
 			input := &s3.ListObjectsInput{
@@ -150,6 +151,7 @@ func (sf *S3Fetcher) listObjects(client *s3.Client, s3Config *model.S3Config) ([
 			}
 
 			allObjects = append(allObjects, result.Contents...)
+			rep.page(page, 0, len(allObjects)-before)
 
 			if !aws.ToBool(result.IsTruncated) {
 				break
@@ -174,6 +176,7 @@ func (sf *S3Fetcher) listObjects(client *s3.Client, s3Config *model.S3Config) ([
 			}
 
 			allObjects = append(allObjects, result.Contents...)
+			rep.page(page, 0, len(allObjects)-before)
 
 			if !aws.ToBool(result.IsTruncated) {
 				break

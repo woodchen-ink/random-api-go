@@ -203,7 +203,7 @@ func (s *Services) DeleteEndpoint(id uint) error {
 		return err
 	}
 	for _, sid := range sourceIDs {
-		s.Cache.Invalidate(sid)
+		s.Cache.Forget(sid)
 	}
 	return s.Catalog.Reload()
 }
@@ -350,11 +350,11 @@ func (s *Services) DeleteSource(id uint) error {
 	if res.RowsAffected == 0 {
 		return notFound("data source not found")
 	}
-	s.Cache.Invalidate(id)
+	s.Cache.Forget(id)
 	return s.Catalog.Reload()
 }
 
-// SyncSource 立即重新拉取列表型数据源并等待完成; 实时类型无需同步, 直接返回
+// SyncSource 后台重新拉取列表型数据源, 不等待结果 (进度见 URLCache.Progress); 实时类型无需同步, 直接返回
 func (s *Services) SyncSource(id uint) (*model.DataSource, error) {
 	row, err := s.GetSource(id)
 	if err != nil {
@@ -363,14 +363,11 @@ func (s *Services) SyncSource(id uint) (*model.DataSource, error) {
 	if IsRealtime(row.Type) || !ValidType(row.Type) {
 		return row, nil
 	}
-	urls, err := s.Cache.Load(SourceRef{ID: row.ID, Type: row.Type, Config: row.Config}, true)
-	if err != nil {
-		return nil, upstream(err.Error())
+	// 后台拉取, 进度与结果走 SyncProgress; 已在拉取中就不再排队一次
+	if !s.Cache.Syncing(row.ID) {
+		s.Cache.Refresh(SourceRef{ID: row.ID, Type: row.Type, Config: row.Config})
 	}
-	if len(urls) == 0 {
-		return nil, upstream("data source returned no url")
-	}
-	return s.GetSource(id)
+	return row, nil
 }
 
 // afterSourceChange 旧缓存作废、快照重建, 启用的列表型数据源后台预热

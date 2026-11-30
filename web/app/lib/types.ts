@@ -18,6 +18,25 @@ export interface DataSource {
   urlCount: number | null
 }
 
+/** 列表型数据源最近一次拉取的进度; running 为 false 时 urlCount / error 二选一 */
+export interface SyncProgress {
+  sourceId: number
+  running: boolean
+  startedAt: string | null
+  finishedAt: string | null
+  /** 兰空当前相册 ID 与序号 (从 1 开始); S3 / 手动为空 */
+  group: string
+  groupIndex: number
+  groupCount: number
+  /** 当前分组已完成页数与总页数; 总页数未知 (S3) 为 0 */
+  page: number
+  pageCount: number
+  collected: number
+  retryAt: string | null
+  urlCount: number | null
+  error: string
+}
+
 export interface Endpoint {
   id: number
   name: string

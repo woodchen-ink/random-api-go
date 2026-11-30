@@ -63,45 +63,51 @@ type LankongResponse struct {
 	} `json:"data"`
 }
 
-// FetchURLs 从兰空图床获取URL列表
-func (lf *LankongFetcher) FetchURLs(config *model.LankongConfig) ([]string, error) {
+// FetchURLs 从兰空图床获取URL列表; 按相册、逐页上报进度
+func (lf *LankongFetcher) FetchURLs(config *model.LankongConfig, rep *syncReporter) ([]string, error) {
 	var allURLs []string
 	baseURL := config.BaseURL
 	if baseURL == "" {
 		baseURL = "https://img.czl.net/api/v1/images"
 	}
 
-	for _, albumID := range config.AlbumIDs {
+	for i, albumID := range config.AlbumIDs {
 		log.Printf("开始获取相册 %s 的图片", albumID)
+		rep.group(albumID, i+1, len(config.AlbumIDs))
 
-		// 获取第一页以确定总页数
+		// 第一页同时确定总页数
 		firstPageURL := fmt.Sprintf("%s?album_id=%s&page=1", baseURL, albumID)
-		response, err := lf.fetchPageWithRetry(firstPageURL, config.APIToken)
+		first, err := lf.fetchPageWithRetry(firstPageURL, config.APIToken, rep)
 		if err != nil {
 			log.Printf("Failed to fetch first page for album %s: %v", albumID, err)
 			continue
 		}
 
-		totalPages := response.Data.LastPage
+		totalPages := max(first.Data.LastPage, 1)
 		log.Printf("相册 %s 共有 %d 页", albumID, totalPages)
 
-		// 处理所有页面
 		albumURLs := []string{}
 		for page := 1; page <= totalPages; page++ {
-			reqURL := fmt.Sprintf("%s?album_id=%s&page=%d", baseURL, albumID, page)
-			pageResponse, err := lf.fetchPageWithRetry(reqURL, config.APIToken)
-			if err != nil {
-				log.Printf("Failed to fetch page %d for album %s: %v", page, albumID, err)
-				continue
-			}
-
-			for _, item := range pageResponse.Data.Data {
-				if item.Links.URL != "" {
-					albumURLs = append(albumURLs, item.Links.URL)
+			pageResponse := first
+			if page > 1 {
+				reqURL := fmt.Sprintf("%s?album_id=%s&page=%d", baseURL, albumID, page)
+				pageResponse, err = lf.fetchPageWithRetry(reqURL, config.APIToken, rep)
+				if err != nil {
+					log.Printf("Failed to fetch page %d for album %s: %v", page, albumID, err)
+					rep.page(page, totalPages, 0)
+					continue
 				}
 			}
 
-			// 进度日志
+			added := 0
+			for _, item := range pageResponse.Data.Data {
+				if item.Links.URL != "" {
+					albumURLs = append(albumURLs, item.Links.URL)
+					added++
+				}
+			}
+			rep.page(page, totalPages, added)
+
 			if page%10 == 0 || page == totalPages {
 				log.Printf("相册 %s: 已处理 %d/%d 页，收集到 %d 个URL", albumID, page, totalPages, len(albumURLs))
 			}
@@ -115,7 +121,7 @@ func (lf *LankongFetcher) FetchURLs(config *model.LankongConfig) ([]string, erro
 }
 
 // fetchPageWithRetry 带重试的页面获取
-func (lf *LankongFetcher) fetchPageWithRetry(url string, apiToken string) (*LankongResponse, error) {
+func (lf *LankongFetcher) fetchPageWithRetry(url string, apiToken string, rep *syncReporter) (*LankongResponse, error) {
 	var lastErr error
 
 	for attempt := 0; attempt <= lf.retryConfig.MaxRetries; attempt++ {
@@ -143,6 +149,7 @@ func (lf *LankongFetcher) fetchPageWithRetry(url string, apiToken string) (*Lank
 			log.Printf("请求失败 (尝试 %d/%d): %v，%v 后重试", attempt+1, lf.retryConfig.MaxRetries+1, err, delay)
 		}
 
+		rep.retry(time.Now().Add(delay))
 		time.Sleep(delay)
 	}
 

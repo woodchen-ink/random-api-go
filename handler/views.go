@@ -94,6 +94,43 @@ func (h *Handler) sourceView(s *model.DataSource) SourceView {
 	}
 }
 
+// SyncProgressView 数据源最近一次拉取的进度; running 为 false 时 urlCount / error 二选一给出结果
+type SyncProgressView struct {
+	SourceID   uint    `json:"sourceId"`
+	Running    bool    `json:"running"`
+	StartedAt  *string `json:"startedAt"`
+	FinishedAt *string `json:"finishedAt"`
+	// 兰空当前相册与序号 (从 1 开始); S3 / 手动为空
+	Group      string `json:"group"`
+	GroupIndex int    `json:"groupIndex"`
+	GroupCount int    `json:"groupCount"`
+	// 当前分组已完成页数与总页数; 总页数未知 (S3) 为 0
+	Page      int     `json:"page"`
+	PageCount int     `json:"pageCount"`
+	Collected int     `json:"collected"`
+	RetryAt   *string `json:"retryAt"`
+	URLCount  *int    `json:"urlCount"`
+	Error     string  `json:"error"`
+}
+
+func syncProgressView(p *service.SyncProgress) SyncProgressView {
+	return SyncProgressView{
+		SourceID:   p.SourceID,
+		Running:    p.Running,
+		StartedAt:  rfc3339(p.StartedAt),
+		FinishedAt: rfc3339Ptr(p.FinishedAt),
+		Group:      p.Group,
+		GroupIndex: p.GroupIndex,
+		GroupCount: p.GroupCount,
+		Page:       p.Page,
+		PageCount:  p.PageCount,
+		Collected:  p.Collected,
+		RetryAt:    rfc3339Ptr(p.RetryAt),
+		URLCount:   p.URLCount,
+		Error:      p.Error,
+	}
+}
+
 // RuleView URL 替换规则; endpointName 为空表示全局规则
 type RuleView struct {
 	ID           uint    `json:"id"`

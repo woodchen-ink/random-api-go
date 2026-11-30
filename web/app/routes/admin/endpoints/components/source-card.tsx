@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { MoreHorizontal, Pencil, Plug, RefreshCw, Trash2 } from "lucide-react"
 import { toast } from "sonner"
@@ -15,6 +15,7 @@ import { Switch } from "~/components/ui/switch"
 import { Textarea } from "~/components/ui/textarea"
 import { api, errorText } from "~/lib/api"
 import { SOURCE_TYPE_LABEL, formatDateTime, formatNumber } from "~/lib/format"
+import { useSyncProgress } from "~/lib/hooks/use-sync-progress"
 import { queryKeys } from "~/lib/query"
 import type { Connection, DataSource, Endpoint } from "~/lib/types"
 import { cn } from "~/lib/utils"
@@ -24,10 +25,12 @@ import {
   draftToConfig,
 } from "./source-config-fields"
 import { REALTIME_TYPES, SourceTypeIcon } from "./source-type"
+import { SyncStatus } from "./sync-status"
 
 /**
  * 单个数据源卡片: 头部启停 / 同步 / 更多, 主体直接编辑该类型最常改的参数
- * (相册 ID、目录与后缀、地址列表、接口地址、引用的端点), 有改动时出现保存
+ * (相册 ID、目录与后缀、地址列表、接口地址、引用的端点), 有改动时出现保存;
+ * 同步在后台进行, 卡片轮询进度并显示 (含定时 / 保存后触发的同步)
  */
 export function SourceCard({
   source: s,
@@ -70,12 +73,33 @@ export function SourceCard({
     },
     onError: (e) => toast.error(errorText(e)),
   })
+  const { data: progressList } = useSyncProgress()
+  const progress = progressList?.find((p) => p.sourceId === s.id)
+  const syncing = progress?.running ?? false
+  // 手动点了同步才在结束时弹提示; 定时 / 保存后的同步只刷新卡片
+  const manual = useRef(false)
+  const wasSyncing = useRef(syncing)
+  useEffect(() => {
+    if (wasSyncing.current && !syncing && progress) {
+      invalidate()
+      if (manual.current) {
+        if (progress.error) toast.error(`「${s.name}」同步失败`)
+        else
+          toast.success(
+            `「${s.name}」同步完成，共 ${formatNumber(progress.urlCount ?? 0)} 条`
+          )
+      }
+      manual.current = false
+    }
+    wasSyncing.current = syncing
+  })
+
   const sync = useMutation({
     mutationFn: () =>
       api.post<DataSource>(`/api/admin/data-sources/${s.id}/sync`),
-    onSuccess: (r) => {
-      toast.success(`同步完成，共 ${formatNumber(r.urlCount ?? 0)} 条`)
-      invalidate()
+    onSuccess: () => {
+      manual.current = true
+      queryClient.invalidateQueries({ queryKey: queryKeys.syncProgress })
     },
     onError: (e) => toast.error(errorText(e)),
   })
@@ -116,11 +140,11 @@ export function SourceCard({
             size="icon-sm"
             aria-label="立即同步"
             title="立即同步"
-            disabled={sync.isPending}
+            disabled={sync.isPending || syncing}
             onClick={() => sync.mutate()}
           >
             <RefreshCw
-              className={sync.isPending ? "animate-spin" : undefined}
+              className={sync.isPending || syncing ? "animate-spin" : undefined}
             />
           </Button>
         )}
@@ -142,6 +166,10 @@ export function SourceCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {!realtime && progress && (
+        <SyncStatus progress={progress} type={s.type} />
+      )}
 
       <div className="space-y-3 px-4 py-3">
         <QuickFields

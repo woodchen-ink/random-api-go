@@ -164,6 +164,16 @@ func (h *Handler) SyncSource(w http.ResponseWriter, r *http.Request) {
 	ok(w, h.sourceView(row))
 }
 
+// SyncProgress 各列表型数据源最近一次拉取的进度, 前端轮询
+func (h *Handler) SyncProgress(w http.ResponseWriter, r *http.Request) {
+	items := h.svc.Cache.Progress()
+	out := make([]SyncProgressView, 0, len(items))
+	for i := range items {
+		out = append(out, syncProgressView(&items[i]))
+	}
+	ok(w, out)
+}
+
 // ---- URL 替换规则 ----
 
 func (h *Handler) ListRules(w http.ResponseWriter, r *http.Request) {

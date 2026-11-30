@@ -42,22 +42,24 @@ func needsPeriodicRefresh(t string) bool {
 const lankongMaxRetriesKey = "lankong_max_retries"
 
 // fetchList 拉取列表型数据源 (手动 / 兰空 / S3) 的全部 URL
-func fetchList(kind, config string) ([]string, error) {
+func fetchList(kind, config string, rep *syncReporter) ([]string, error) {
 	switch kind {
 	case TypeManual:
-		return parseManual(config), nil
+		urls := parseManual(config)
+		rep.page(1, 1, len(urls))
+		return urls, nil
 	case TypeLankong:
 		var c model.LankongConfig
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return nil, fmt.Errorf("invalid lankong config: %w", err)
 		}
-		return NewLankongFetcherWithConfig(lankongMaxRetries()).FetchURLs(&c)
+		return NewLankongFetcherWithConfig(lankongMaxRetries()).FetchURLs(&c, rep)
 	case TypeS3:
 		var c model.S3Config
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return nil, fmt.Errorf("invalid s3 config: %w", err)
 		}
-		return NewS3Fetcher().FetchURLs(&c)
+		return NewS3Fetcher().FetchURLs(&c, rep)
 	}
 	return nil, fmt.Errorf("%s is realtime, not cacheable", kind)
 }
