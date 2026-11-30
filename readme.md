@@ -1,34 +1,37 @@
 # Random API Go
 
-一个基于Go的随机API服务，支持多种数据源和管理后台。
+简体中文 | [English](readme_en.md)
+
+一个基于 Go 的自托管随机图片 / 视频 API 服务，支持多种数据源和管理后台，适合博客、论坛、图集、视频站和小型社区使用。
 
 ![image](data/ScreenShot_2026-05-31_061426_579.png)
 
-## Why this project matters
+## 项目价值
 
-Random API Go is a self-hosted random media API service for small websites, blogs, forums, image/video collections, and community projects. It supports multiple data sources including LskyPro, S3-compatible object storage, manual configuration, and generic GET/POST APIs. The project is actively maintained and provides a lightweight alternative for users who want to avoid relying on closed or unstable third-party random image/video APIs.
+Random API Go 面向小型网站、博客、论坛、图片 / 视频合集与社区项目，数据源支持兰空图床、S3 兼容对象存储、手动配置以及通用 GET / POST 接口。项目持续维护，为不想依赖封闭或不稳定的第三方随机图片 / 视频接口的用户提供一个轻量的替代方案。
 
 ## 功能特性
 
-- 🎯 支持多种数据源：兰空图床API, s3协议对象存储, 手动配置, 通用API接口(GET/POST)
-- 🔐 OAuth2.0 管理后台登录（CZL Connect）
-- 💾 SQLite数据库存储
-- ⚡ 内存缓存机制
-- 🔄 URL替换规则
+- 🎯 支持多种数据源：兰空图床 API、S3 协议对象存储、手动配置、通用 API 接口 (GET / POST)
+- 🔐 OAuth2.0 管理后台登录 (CZL Connect)
+- 💾 SQLite 数据库存储
+- ⚡ 内存缓存机制，列表型数据源 (兰空 / S3 / 手动) 后台定期同步
+- 📊 后台实时显示数据源同步进度 (相册、页数、已收集数量、限流重试倒计时)
+- 🔄 URL 替换规则
 - 📝 可配置首页内容
-- 🎨 现代化Web管理界面
+- 🎨 现代化 Web 管理界面
 
-## 部署and讨论
+## 部署与讨论
 
 <https://www.sunai.net/t/topic/127>
 
-## Maintenance roadmap
+## 维护计划
 
-- Improve test coverage for data source adapters
-- Add automated checks for API compatibility
-- Improve Docker deployment and upgrade workflows
-- Add security review for OAuth, admin panel, and storage configuration
-- Use AI-assisted PR review and release note generation
+- 提高数据源适配器的测试覆盖率
+- 增加接口兼容性的自动化检查
+- 改进 Docker 部署与升级流程
+- 对 OAuth、管理后台和存储配置做安全审查
+- 使用 AI 辅助 PR 评审与版本说明生成
 
 ## 许可证
 
