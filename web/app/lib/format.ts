@@ -26,7 +26,15 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`
 }
 
-/** 秒数 → "3天 4小时 5分钟" (省略前导零段) */
+/** 毫秒 → 按量级换单位: 不足 1 ms 用 µs, 满 1000 ms 用 s */
+export function formatLatency(ms: number): string {
+  if (ms <= 0) return "—"
+  if (ms < 1) return `${Math.round(ms * 1000)} µs`
+  if (ms < 1000) return `${ms.toFixed(ms < 10 ? 2 : ms < 100 ? 1 : 0)} ms`
+  return `${(ms / 1000).toFixed(2)} s`
+}
+
+/** 秒数 →"3天 4小时 5分钟" (省略前导零段) */
 export function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds))
   const days = Math.floor(s / 86400)
