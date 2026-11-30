@@ -134,10 +134,10 @@ type S3Config struct {
 // 按 (domain, path) 联合维度统计累计访问次数; 域名级聚合通过 SUM(count) 得到
 type DomainStats struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
-	Domain    string         `json:"domain" gorm:"uniqueIndex:idx_domain_path;index;not null"` // 来源域名
+	Domain    string         `json:"domain" gorm:"uniqueIndex:idx_domain_path;index;not null"`    // 来源域名
 	Path      string         `json:"path" gorm:"uniqueIndex:idx_domain_path;not null;default:''"` // 调用的端点路径
-	Count     uint64         `json:"count" gorm:"default:0"`                                   // 访问次数
-	LastSeen  time.Time      `json:"last_seen"`                                                // 最后访问时间
+	Count     uint64         `json:"count" gorm:"default:0"`                                      // 访问次数
+	LastSeen  time.Time      `json:"last_seen"`                                                   // 最后访问时间
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
@@ -156,31 +156,24 @@ type BlockedDomain struct {
 // DailyDomainStats 每日域名访问统计模型
 // 按 (date, domain, path) 三维统计当日访问次数
 type DailyDomainStats struct {
-	ID        uint           `json:"id" gorm:"primaryKey"`
-	Domain    string         `json:"domain" gorm:"uniqueIndex:idx_date_domain_path;index;not null"` // 来源域名
-	Path      string         `json:"path" gorm:"uniqueIndex:idx_date_domain_path;not null;default:''"` // 调用的端点路径
-	Date      time.Time      `json:"date" gorm:"uniqueIndex:idx_date_domain_path;index;not null"`   // 统计日期
-	Count     uint64         `json:"count" gorm:"default:0"`                                        // 当日访问次数
+	ID     uint   `json:"id" gorm:"primaryKey"`
+	Domain string `json:"domain" gorm:"uniqueIndex:idx_date_domain_path;index;not null"`    // 来源域名
+	Path   string `json:"path" gorm:"uniqueIndex:idx_date_domain_path;not null;default:''"` // 调用的端点路径
+	// 统计日期 (业务时区) `YYYY-MM-DD`; 列类型沿用 datetime 以免迁移重建表, 按文本比较
+	Date      string         `json:"date" gorm:"type:datetime;uniqueIndex:idx_date_domain_path;index;not null"`
+	Count     uint64         `json:"count" gorm:"default:0"` // 当日访问次数
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 }
 
-// DomainStatsResult 域名聚合结果(汇总到 domain 维度)
-type DomainStatsResult struct {
-	Domain    string `json:"domain"`
-	Count     uint64 `json:"count"`
-	IsBlocked bool   `json:"is_blocked"`
-}
-
-// DomainPathStatsResult 域名下 path 维度统计结果
-type DomainPathStatsResult struct {
-	Path  string `json:"path"`
-	Count uint64 `json:"count"`
-}
-
-// DomainDailyPoint 单日访问量数据点 (用于趋势图)
-type DomainDailyPoint struct {
-	Date  string `json:"date"`
-	Count uint64 `json:"count"`
+// Connection 可复用的对接配置 (兰空图床 / S3 连接信息)
+// Config 为 camelCase JSON (见 service.ConnectionConfig); 数据源引用它时 config 里写 connection_id 并合并完整连接字段
+type Connection struct {
+	ID        uint   `gorm:"primaryKey"`
+	Name      string `gorm:"uniqueIndex:idx_connections_name;not null"`
+	Kind      string `gorm:"not null"`
+	Config    string `gorm:"type:text;not null"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }

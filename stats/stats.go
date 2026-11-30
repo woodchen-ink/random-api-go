@@ -13,13 +13,6 @@ type EndpointStats struct {
 	LastResetDate string `json:"last_reset_date"`
 }
 
-// EndpointStatsResponse 用于API响应的结构体，使用PascalCase
-type EndpointStatsResponse struct {
-	TotalCalls    int64  `json:"TotalCalls"`
-	TodayCalls    int64  `json:"TodayCalls"`
-	LastResetDate string `json:"LastResetDate"`
-}
-
 type StatsManager struct {
 	Stats           map[string]*EndpointStats `json:"stats"`
 	mu              sync.RWMutex
@@ -119,14 +112,18 @@ func (sm *StatsManager) IncrementCalls(endpoint string) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
-	if _, exists := sm.Stats[endpoint]; !exists {
-		sm.Stats[endpoint] = &EndpointStats{
-			LastResetDate: time.Now().Format("2006-01-02"),
-		}
+	today := time.Now().Format("2006-01-02")
+	st, exists := sm.Stats[endpoint]
+	if !exists {
+		st = &EndpointStats{LastResetDate: today}
+		sm.Stats[endpoint] = st
 	}
-
-	sm.Stats[endpoint].TotalCalls++
-	sm.Stats[endpoint].TodayCalls++
+	if st.LastResetDate != today {
+		st.TodayCalls = 0
+		st.LastResetDate = today
+	}
+	st.TotalCalls++
+	st.TodayCalls++
 	sm.isDirty = true
 }
 
@@ -162,40 +159,16 @@ func (sm *StatsManager) LoadStats() error {
 	return json.Unmarshal(data, sm)
 }
 
-func (sm *StatsManager) GetStats() map[string]*EndpointStats {
+// Calls 某端点的今日 / 累计调用次数; 今日次数按日期惰性判断, 跨天未重置时视为 0
+func (sm *StatsManager) Calls(endpoint string) (today, total int64) {
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
-
-	statsCopy := make(map[string]*EndpointStats)
-	for k, v := range sm.Stats {
-		statsCopy[k] = &EndpointStats{
-			TotalCalls:    v.TotalCalls,
-			TodayCalls:    v.TodayCalls,
-			LastResetDate: v.LastResetDate,
-		}
+	st, ok := sm.Stats[endpoint]
+	if !ok {
+		return 0, 0
 	}
-
-	return statsCopy
-}
-
-func (sm *StatsManager) GetStatsForAPI() map[string]*EndpointStatsResponse {
-	sm.mu.RLock()
-	defer sm.mu.RUnlock()
-
-	statsCopy := make(map[string]*EndpointStatsResponse)
-	for k, v := range sm.Stats {
-		statsCopy[k] = &EndpointStatsResponse{
-			TotalCalls:    v.TotalCalls,
-			TodayCalls:    v.TodayCalls,
-			LastResetDate: v.LastResetDate,
-		}
+	if st.LastResetDate != time.Now().Format("2006-01-02") {
+		return 0, st.TotalCalls
 	}
-
-	return statsCopy
-}
-
-func (sm *StatsManager) LastSaveTime() time.Time {
-	sm.mu.RLock()
-	defer sm.mu.RUnlock()
-	return sm.lastSaveTime
+	return st.TodayCalls, st.TotalCalls
 }

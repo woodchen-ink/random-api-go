@@ -1,0 +1,7 @@
+.git
+data
+**/node_modules
+web/build
+web/.react-router
+.env*
+*.exe

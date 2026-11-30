@@ -1,62 +1,30 @@
-# 前端构建阶段
-FROM node:22-alpine AS frontend-builder
+# syntax=docker/dockerfile:1.7
 
+# ---- 前端: React Router 预渲染产物 ----
+FROM node:24-bookworm-slim AS web
 WORKDIR /app/web
-
-# 复制前端依赖文件
-COPY web/package*.json ./
-
-# 安装前端依赖（包括开发依赖，构建需要）
-RUN npm ci
-
-# 复制前端源代码
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
-
-# 构建前端静态文件
 RUN npm run build
 
-# 后端构建阶段
-FROM golang:1.24-alpine AS backend-builder
-
+# ---- 后端: 纯 Go (SQLite 驱动无 CGO), 静态二进制 ----
+FROM golang:1.24-alpine AS server
 WORKDIR /app
-
-# 安装必要的工具
-RUN apk add --no-cache git ca-certificates tzdata
-
-# 复制 go.mod 和 go.sum 文件（优先缓存依赖层）
 COPY go.mod go.sum ./
-
-# 下载依赖
-RUN go mod download && go mod verify
-
-# 复制后端源代码
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/random-api .
 
-# 构建后端应用
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o random-api .
-
-# 运行阶段
-FROM alpine:latest
-
-# 安装必要的工具
-RUN apk --no-cache add ca-certificates tzdata tini
-
-WORKDIR /root/
-
-# 从后端构建阶段复制二进制文件
-COPY --from=backend-builder /app/random-api .
-
-# 从前端构建阶段复制静态文件
-COPY --from=frontend-builder /app/web/out ./web/out
-
-# 创建必要的目录
-RUN mkdir -p /root/data/logs
-
-# 暴露端口
+# ---- 运行 ----
+# 时区数据由 time/tzdata 编进二进制, distroless/static 自带 CA 证书
+FROM gcr.io/distroless/static-debian12
+# 工作目录 /root, 数据在 /root/data (data.db / stats.json / url-cache.json), 端口 5003
+WORKDIR /root
+COPY --from=server /out/random-api ./random-api
+COPY --from=web /app/web/build/client ./web/build/client
+ENV TZ=Asia/Shanghai
 EXPOSE 5003
-
-# 使用 tini 作为初始化系统
-ENTRYPOINT ["/sbin/tini", "--"]
-
-# 启动应用
-CMD ["./random-api"]
+ENTRYPOINT ["./random-api"]

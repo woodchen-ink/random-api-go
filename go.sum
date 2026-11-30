@@ -52,8 +52,8 @@ github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWE
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
-github.com/woodchen-ink/go-web-utils v1.10.1 h1:3cDQKkoJ+i3SHmK86jtaxw0oCUsxw71MfNwhcdhmKcY=
-github.com/woodchen-ink/go-web-utils v1.10.1/go.mod h1:2nTeXJQYHWvm0zjQxv108FWia7rdiSaCyfxlkgHRWjo=
+github.com/woodchen-ink/go-web-utils v1.11.0 h1:g9jSSJ+nuU64GYieIijMjGMautYMp1Kd8lRryn4FT0M=
+github.com/woodchen-ink/go-web-utils v1.11.0/go.mod h1:2nTeXJQYHWvm0zjQxv108FWia7rdiSaCyfxlkgHRWjo=
 golang.org/x/sys v0.6.0/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
 golang.org/x/sys v0.38.0 h1:3yZWxaJjBmCWXqhN1qh02AkOnCQ1poK6oF+a7xWL6Gc=
 golang.org/x/sys v0.38.0/go.mod h1:OgkHotnGiDImocRcuBABYBEXf8A9a87e/uXjp9XT3ks=

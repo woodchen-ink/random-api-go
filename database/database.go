@@ -38,6 +38,8 @@ func Initialize(dataDir string) error {
 	}
 
 	dbPath := filepath.Join(dataDir, "data.db")
+	// WAL 让读不阻塞写; busy_timeout 避免统计落盘与后台写入偶发 SQLITE_BUSY
+	dsn := "file:" + filepath.ToSlash(dbPath) + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 
 	// 配置GORM
 	config := &gorm.Config{
@@ -45,7 +47,7 @@ func Initialize(dataDir string) error {
 	}
 
 	var err error
-	DB, err = gorm.Open(sqlite.Open(dbPath), config)
+	DB, err = gorm.Open(sqlite.Open(dsn), config)
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
@@ -71,6 +73,13 @@ func Initialize(dataDir string) error {
 		return fmt.Errorf("failed to migrate database: %w", err)
 	}
 
+	if err := normalizeDailyDates(); err != nil {
+		return fmt.Errorf("failed to normalize daily_domain_stats dates: %w", err)
+	}
+	if err := purgeSoftDeleted(); err != nil {
+		return fmt.Errorf("failed to purge soft-deleted rows: %w", err)
+	}
+
 	log.Printf("Database initialized successfully at %s", dbPath)
 	return nil
 }
@@ -91,7 +100,45 @@ func autoMigrate() error {
 		&model.DomainStats{},
 		&model.DailyDomainStats{},
 		&model.BlockedDomain{},
+		&model.Connection{},
 	)
+}
+
+// normalizeDailyDates 把旧版写入的带时分秒的统计日期 (如 `2026-01-02 08:00:00+08:00`) 归并为 `YYYY-MM-DD`;
+// 同一天的多行合并计数, 之后统计按文本日期比较
+func normalizeDailyDates() error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		res := tx.Exec(`INSERT INTO daily_domain_stats (domain, path, date, count, created_at, updated_at)
+			SELECT domain, path, date(date), SUM(count), MIN(created_at), MAX(updated_at)
+			FROM daily_domain_stats
+			WHERE length(date) > 10 AND deleted_at IS NULL AND date(date) IS NOT NULL
+			GROUP BY domain, path, date(date)
+			ON CONFLICT (domain, path, date) DO UPDATE SET count = count + excluded.count`)
+		if res.Error != nil {
+			return res.Error
+		}
+		if err := tx.Exec("DELETE FROM daily_domain_stats WHERE length(date) > 10").Error; err != nil {
+			return err
+		}
+		if res.RowsAffected > 0 {
+			log.Printf("已归并 %d 行旧格式的每日统计日期", res.RowsAffected)
+		}
+		return nil
+	})
+}
+
+// purgeSoftDeleted 清掉旧版软删除留下的行; 现在一律硬删除, 残留行会占住唯一索引
+func purgeSoftDeleted() error {
+	for _, table := range []string{"api_endpoints", "data_sources", "url_replace_rules", "domain_stats", "daily_domain_stats", "blocked_domains"} {
+		res := DB.Exec("DELETE FROM " + table + " WHERE deleted_at IS NOT NULL")
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected > 0 {
+			log.Printf("已清理 %s 中 %d 行软删除数据", table, res.RowsAffected)
+		}
+	}
+	return nil
 }
 
 // migrateDomainStatsAddPath 在引入 path 维度前清理旧的 domain 聚合表
@@ -215,34 +262,27 @@ func GetConfig(key string, defaultValue string) string {
 
 	// 如果缓存存在且未过期，直接返回
 	if exists && time.Since(cached.CachedAt) < cached.CacheTTL {
+		if cached.Value == "" {
+			return defaultValue
+		}
 		return cached.Value
 	}
 
-	// 从数据库查询
-	var config model.Config
-	if err := DB.Where("key = ?", key).First(&config).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			// 缓存默认值（短时间缓存，避免频繁查询不存在的配置）
-			cacheConfig(key, defaultValue, 5*time.Minute)
-			return defaultValue
-		}
+	// 从数据库查询; 不存在时缓存空值, 由调用方的默认值兜底
+	var rows []model.Config
+	if err := DB.Where("key = ?", key).Limit(1).Find(&rows).Error; err != nil {
 		log.Printf("Failed to get config %s: %v", key, err)
 		return defaultValue
 	}
-
-	// 缓存查询结果
-	var cacheTTL time.Duration
-	switch key {
-	case "homepage_content":
-		cacheTTL = 10 * time.Minute // 首页内容缓存10分钟
-	case "oauth_client_id", "oauth_client_secret", "oauth_redirect_uri":
-		cacheTTL = 30 * time.Minute // OAuth配置缓存30分钟
-	default:
-		cacheTTL = 5 * time.Minute // 其他配置缓存5分钟
+	value := ""
+	if len(rows) > 0 {
+		value = rows[0].Value
 	}
-
-	cacheConfig(key, config.Value, cacheTTL)
-	return config.Value
+	cacheConfig(key, value, 5*time.Minute)
+	if value == "" {
+		return defaultValue
+	}
+	return value
 }
 
 // cacheConfig 缓存配置值
@@ -293,7 +333,6 @@ func invalidateConfigCache(key string) {
 	configCacheMutex.Lock()
 	defer configCacheMutex.Unlock()
 	delete(configCache, key)
-	log.Printf("已清理配置 %s 的缓存", key)
 }
 
 // ListConfigs 列出所有配置
@@ -303,49 +342,12 @@ func ListConfigs() ([]model.Config, error) {
 	return configs, err
 }
 
-// DeleteConfig 删除配置
-func DeleteConfig(key string) error {
-	err := DB.Where("key = ?", key).Delete(&model.Config{}).Error
-	if err != nil {
-		return err
+// DeleteConfig 删除配置; 返回是否存在该键
+func DeleteConfig(key string) (bool, error) {
+	res := DB.Where("key = ?", key).Delete(&model.Config{})
+	if res.Error != nil {
+		return false, res.Error
 	}
-
-	// 清理缓存
 	invalidateConfigCache(key)
-	return nil
-}
-
-// GetConfigCacheStats 获取配置缓存统计信息
-func GetConfigCacheStats() map[string]interface{} {
-	configCacheMutex.RLock()
-	defer configCacheMutex.RUnlock()
-
-	stats := make(map[string]interface{})
-	stats["total_cached"] = len(configCache)
-
-	// 统计各种状态的缓存
-	var validCount, expiredCount int
-	cacheDetails := make(map[string]interface{})
-
-	for key, cached := range configCache {
-		isExpired := time.Since(cached.CachedAt) >= cached.CacheTTL
-		if isExpired {
-			expiredCount++
-		} else {
-			validCount++
-		}
-
-		cacheDetails[key] = map[string]interface{}{
-			"cached_at":    cached.CachedAt.Format("2006-01-02 15:04:05"),
-			"ttl_seconds":  int(cached.CacheTTL.Seconds()),
-			"expired":      isExpired,
-			"value_length": len(cached.Value),
-		}
-	}
-
-	stats["valid_count"] = validCount
-	stats["expired_count"] = expiredCount
-	stats["details"] = cacheDetails
-
-	return stats
+	return res.RowsAffected > 0, nil
 }

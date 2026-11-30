@@ -1,36 +1,21 @@
-# 端点拖拽排序功能
+# React Router + shadcn/ui
 
-## 功能说明
+This is a template for a new React Router project with React, TypeScript, and shadcn/ui.
 
-在管理页面的API端点管理中，现在支持通过拖拽来重新排序端点。
+## Adding components
 
-## 使用方法
+To add components to your app, run the following command:
 
-1. 进入管理页面 (`/admin`)
-2. 在API端点管理表格中，每行左侧有一个拖拽图标 (⋮⋮)
-3. 点击并拖拽该图标可以重新排列端点的顺序
-4. 松开鼠标后，新的排序会自动保存到后端
+```bash
+npx shadcn@latest add button
+```
 
-## 技术实现
+This will place the ui components in the `components` directory.
 
-- 使用 `@dnd-kit` 库实现拖拽功能
-- 支持鼠标和键盘操作
-- 拖拽过程中有视觉反馈（透明度变化）
-- 自动保存排序到数据库
+## Using components
 
-## 特性
+To use the components in your app, import them as follows:
 
-- **无障碍支持**: 支持键盘操作
-- **视觉反馈**: 拖拽时元素半透明显示
-- **自动保存**: 排序变更后自动同步到后端
-- **错误处理**: 如果保存失败会显示错误提示
-
-## 依赖
-
-```json
-{
-  "@dnd-kit/core": "^6.1.0",
-  "@dnd-kit/sortable": "^8.0.0", 
-  "@dnd-kit/utilities": "^3.2.2"
-}
-``` 
+```tsx
+import { Button } from "@/components/ui/button";
+```

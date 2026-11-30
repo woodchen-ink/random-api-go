@@ -2,160 +2,94 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log"
-	"math/rand"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
+	"syscall"
+	"time"
+	_ "time/tzdata" // 运行镜像不带时区库, 编进二进制
+
 	"random-api-go/config"
 	"random-api-go/database"
 	"random-api-go/handler"
-	"random-api-go/initapp"
-	"random-api-go/logging"
+	"random-api-go/middleware"
 	"random-api-go/router"
 	"random-api-go/service"
-	"random-api-go/stats"
-	"syscall"
-	"time"
+
+	"github.com/woodchen-ink/go-web-utils/rrstatic"
 )
 
-type App struct {
-	server        *http.Server
-	router        *router.Router
-	Stats         *stats.StatsManager
-	adminHandler  *handler.AdminHandler
-	staticHandler *handler.StaticHandler
-}
-
-func NewApp() *App {
-	return &App{
-		router: router.New(),
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
 	}
 }
 
-func (a *App) Initialize() error {
-	// 先加载配置
+func run() error {
+	log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
 	if err := config.Load(); err != nil {
 		return err
 	}
-
-	// 初始化随机数生成器
-	source := rand.NewSource(time.Now().UnixNano())
-	config.InitRNG(rand.New(source))
-
-	// 然后创建必要的目录
-	if err := os.MkdirAll(config.Get().Storage.DataDir, 0755); err != nil {
-		return fmt.Errorf("failed to create data directory: %w", err)
-	}
-
-	// 初始化数据库
-	if err := database.Initialize(config.Get().Storage.DataDir); err != nil {
-		return fmt.Errorf("failed to initialize database: %w", err)
-	}
-
-	// 初始化日志
-	logging.SetupLogging()
-
-	// 初始化统计管理器
-	statsFile := config.Get().Storage.DataDir + "/stats.json"
-	a.Stats = stats.NewStatsManager(statsFile)
-
-	// 初始化端点服务
-	service.GetEndpointService()
-
-	// 预加载所有数据到内存
-	log.Println("开始预加载应用数据...")
-	if err := initapp.InitData(); err != nil {
-		log.Printf("预加载数据失败: %v", err)
-		// 不返回错误，允许应用继续启动
-	}
-
-	// 创建管理后台处理器
-	a.adminHandler = handler.NewAdminHandler()
-
-	// 创建静态文件处理器
-	staticDir := "./web/out"
-	if _, err := os.Stat(staticDir); os.IsNotExist(err) {
-		log.Printf("Warning: Static directory %s does not exist, static file serving will be disabled", staticDir)
-	} else {
-		absStaticDir, err := filepath.Abs(staticDir)
-		if err != nil {
-			return fmt.Errorf("failed to get absolute path for static directory: %w", err)
-		}
-		a.staticHandler = handler.NewStaticHandler(absStaticDir)
-		log.Printf("Static file serving enabled from: %s", absStaticDir)
-	}
-
-	// 创建 handlers
-	handlers := handler.NewHandlers(a.Stats)
-
-	// 统一设置所有路由
-	a.router.SetupAllRoutes(handlers, a.adminHandler, a.staticHandler)
-
-	// 创建 HTTP 服务器
-	cfg := config.Get().Server
-	a.server = &http.Server{
-		Addr:           cfg.Port,
-		Handler:        a.router,
-		ReadTimeout:    cfg.ReadTimeout,
-		WriteTimeout:   cfg.WriteTimeout,
-		MaxHeaderBytes: cfg.MaxHeaderBytes,
-	}
-
-	return nil
-}
-
-func (a *App) Run() error {
-	// 启动服务器
-	go func() {
-		log.Printf("Server starting on %s...\n", a.server.Addr)
-		if a.staticHandler != nil {
-			log.Printf("Frontend available at: http://localhost%s", a.server.Addr)
-			log.Printf("Admin panel available at: http://localhost%s/admin", a.server.Addr)
-		}
-		if err := a.server.ListenAndServe(); err != http.ErrServerClosed {
-			log.Fatalf("Server failed: %v", err)
-		}
-	}()
-
-	// 优雅关闭
-	return a.gracefulShutdown()
-}
-
-func (a *App) gracefulShutdown() error {
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
-	log.Println("Server is shutting down...")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	a.Stats.Shutdown()
-
-	// 关闭数据库连接
-	if err := database.Close(); err != nil {
-		log.Printf("Error closing database: %v", err)
-	}
-
-	if err := a.server.Shutdown(ctx); err != nil {
+	cfg := config.Get()
+	if err := database.Initialize(cfg.DataDir); err != nil {
 		return err
 	}
+	defer database.Close()
 
-	log.Println("Server shutdown completed")
-	return nil
-}
+	svc, err := service.New(cfg)
+	if err != nil {
+		return err
+	}
+	h := handler.New(svc)
 
-func main() {
-	app := NewApp()
-	if err := app.Initialize(); err != nil {
-		log.Fatal(err)
+	var web http.Handler
+	if st, err := os.Stat(cfg.WebDir); err == nil && st.IsDir() {
+		web, err = rrstatic.New(rrstatic.Config{
+			Root:          cfg.WebDir,
+			DynamicRoutes: []string{"/admin/*"},
+			SEOInject:     h.SEOInject,
+		})
+		if err != nil {
+			return err
+		}
+	} else {
+		log.Printf("前端产物目录 %s 不存在, 只提供接口与随机端点", cfg.WebDir)
 	}
 
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// 预加载在后台进行, 服务立即开始监听; 未缓存的数据源在首次请求时由其它就绪数据源兜底
+	go service.RunPreloader(ctx, svc.Cache)
+
+	limiter := middleware.NewRateLimiter(cfg.TrustedProxyHeader, cfg.TrustedProxyCIDRs)
+	server := &http.Server{
+		Addr:              cfg.Port,
+		Handler:           router.New(h, web, limiter),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("服务启动: %s", cfg.Port)
+		errCh <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+	}
+	log.Println("服务关闭中...")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err = server.Shutdown(shutdownCtx)
+	svc.Shutdown()
+	return err
 }
